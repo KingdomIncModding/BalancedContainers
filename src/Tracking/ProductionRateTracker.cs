@@ -44,12 +44,16 @@ namespace BalancedContainers
             }
         }
 
+        internal bool IsObservedBuilding(WorkspaceObject building) => building != null
+            && building.Kind == WorkspaceObjectKind.Building && !IsNonProducerLogistics(building);
+
         public object BeginBuildingActivity(WorkspaceObject building)
         {
             if (building == null || building.Kind != WorkspaceObjectKind.Building)
             {
                 return null;
             }
+            if (IsNonProducerLogistics(building)) return null;
 
             foreach (var active in activeFrames)
             {

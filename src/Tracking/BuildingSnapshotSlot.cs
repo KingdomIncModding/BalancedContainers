@@ -41,8 +41,12 @@ namespace BalancedContainers
             {
                 var item = firstInput.BufferedItems[0];
                 ObservedInputItemId = item?.Type?.Identifier;
-                ObservedInputSellValue = item?.SellValue ?? 0;
-                ObservedInputManaValue = item?.ManaValue ?? 0;
+                // Prices matter to instant sellers and disenchanters, not every conveyor or recipe input.
+                var production = building.Production;
+                bool valuesNeeded = production != null && (production.IsShop || production.IsRestaurant || production.IsLuxuryShop
+                    || production.IsMercenaryGuild || production.IsDisenchanter);
+                ObservedInputSellValue = valuesNeeded ? item?.SellValue ?? 0 : 0;
+                ObservedInputManaValue = production?.IsDisenchanter == true ? item?.ManaValue ?? 0 : 0;
                 ObservedInputQuality = item?.Quality ?? 1f;
             }
             else

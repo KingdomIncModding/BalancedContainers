@@ -33,6 +33,8 @@ namespace BalancedContainers
         float refreshTimer;
         bool dirty = true;
         bool isHovered;
+        bool snapshotDetailed;
+        readonly Vector3[] viewportCorners = new Vector3[4];
 
         public WorkspaceObject Container => container;
 
@@ -101,6 +103,19 @@ namespace BalancedContainers
             }
 
             refreshTimer -= Time.unscaledDeltaTime;
+            var target = store?.GetTarget(container);
+            if (config == null || target == null || (!target.IsAssigned && !config.ShowHeaderOnRegularContainers.Value))
+            {
+                barRoot.SetActive(false);
+                ClearHover();
+                if (ContainerHoverTooltip.IsPinnedTo(this)) ContainerHoverTooltip.UnpinIfPinned();
+                return;
+            }
+            if (FoundationApi.UiAccess?.IsWorkspaceVisible != true || (!ContainerHoverTooltip.IsPinnedTo(this) && !HeaderInViewport()))
+            {
+                ClearHover();
+                return;
+            }
             if (dirty || refreshTimer <= 0f)
             {
                 dirty = false;
@@ -114,6 +129,31 @@ namespace BalancedContainers
         void OnDisable()
         {
             ClearHover();
+        }
+
+        bool HeaderInViewport()
+        {
+            if (!barRect || barRect.rect.width <= 0f) return true;
+            var camera = HeaderCamera();
+            barRect.GetWorldCorners(viewportCorners);
+            float left = float.PositiveInfinity, bottom = float.PositiveInfinity;
+            float right = float.NegativeInfinity, top = float.NegativeInfinity;
+            for (int i = 0; i < viewportCorners.Length; i++)
+            {
+                var point = RectTransformUtility.WorldToScreenPoint(camera, viewportCorners[i]);
+                left = Mathf.Min(left, point.x);
+                right = Mathf.Max(right, point.x);
+                bottom = Mathf.Min(bottom, point.y);
+                top = Mathf.Max(top, point.y);
+            }
+            return right >= 0f && left <= Screen.width && top >= 0f && bottom <= Screen.height;
+        }
+
+        Camera HeaderCamera()
+        {
+            if (!worldCanvas) worldCanvas = barRect.GetComponentInParent<Canvas>();
+            if (worldCanvas && worldCanvas.renderMode == RenderMode.ScreenSpaceOverlay) return null;
+            return worldCanvas && worldCanvas.worldCamera ? worldCanvas.worldCamera : Camera.main;
         }
 
         void OnDestroy()
@@ -201,7 +241,7 @@ namespace BalancedContainers
             barRect.offsetMax = new Vector2(-rightInset, -TopInset);
         }
 
-        void RefreshNow()
+        void RefreshNow(bool includeDetails = false)
         {
             if (store == null || calculator == null || config == null || container == null)
             {
@@ -216,7 +256,8 @@ namespace BalancedContainers
             var target = store.GetTarget(container);
             bool perMinute = config.ShowPerMinute.Value;
             double toleranceRatio = Mathf.Clamp(config.OperationalTolerancePercent.Value, 50, 100) / 100.0d;
-            lastSnapshot = calculator.ComputeSnapshot(container, target, config.RollingWindowSeconds.Value, perMinute, toleranceRatio);
+            snapshotDetailed = includeDetails || isHovered || ContainerHoverTooltip.IsPinnedTo(this);
+            lastSnapshot = calculator.ComputeSnapshot(container, target, config.RollingWindowSeconds.Value, perMinute, toleranceRatio, snapshotDetailed);
             var entries = lastSnapshot.SummaryEntries;
 
             bool shouldShow = target.IsAssigned
@@ -298,6 +339,7 @@ namespace BalancedContainers
                 return;
             }
 
+            if (!snapshotDetailed) RefreshNow(true);
             ContainerHoverTooltip.TogglePinFor(this, lastSnapshot, entry, ui.MouseUi, config);
             SyncPillVisualStates();
         }
@@ -309,19 +351,13 @@ namespace BalancedContainers
                 || !barRoot.activeInHierarchy
                 || !ui.IsWorkspaceVisible
                 || ui.HasPopup
-                || ui.IsDraggingGhost
-                || ui.IsPointerOverNonWorkspaceUi)
+                || ui.IsDraggingGhost)
             {
                 ClearHover();
                 return;
             }
 
-            if (!worldCanvas)
-            {
-                worldCanvas = barRect.GetComponentInParent<Canvas>();
-            }
-
-            var cam = worldCanvas && worldCanvas.worldCamera ? worldCanvas.worldCamera : Camera.main;
+            var cam = HeaderCamera();
             Vector2 mouseScreen = ui.MouseUi;
 
             if (!RectTransformUtility.RectangleContainsScreenPoint(barRect, mouseScreen, cam))
@@ -329,6 +365,14 @@ namespace BalancedContainers
                 ClearHover();
                 return;
             }
+
+            if (ui.IsPointerOverNonWorkspaceUi)
+            {
+                ClearHover();
+                return;
+            }
+
+            if (!snapshotDetailed) RefreshNow(true);
 
             isHovered = true;
             hoveredResource = null;
@@ -382,13 +426,14 @@ namespace BalancedContainers
 
         void ClearHover()
         {
-            if (isHovered || hoveredResource != null)
+            bool changed = isHovered || hoveredResource != null;
+            if (changed)
             {
                 isHovered = false;
                 hoveredResource = null;
             }
 
-            SyncPillVisualStates();
+            if (changed) SyncPillVisualStates();
             ContainerHoverTooltip.HideUnpinnedIfOwner(this);
         }
 

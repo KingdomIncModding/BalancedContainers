@@ -30,7 +30,7 @@ Configurable in **Settings -> Mod Config -> Balanced Containers**:
 
 ## Installation
 
-1. Install **BepInEx 5** and **Foundation** (`0.14.5+`).
+1. Install **BepInEx 5** and **Foundation** (`0.14.11+`).
 2. Extract the `BalancedContainers` folder into `BepInEx/plugins/`.
 3. Launch Kingdom Inc.
 

@@ -16,6 +16,12 @@ namespace BalancedContainers
             IReadOnlyDictionary<string, BuildingDiagnosticSample> samplesByBuildingKey,
             bool perMinute,
             double operationalToleranceRatio = DefaultOperationalToleranceRatio)
+            => AnalyzeAll(summaryEntries, buildingEntries, samplesByBuildingKey, perMinute, operationalToleranceRatio, true);
+
+        internal static List<ResourceDiagnosis> AnalyzeAll(
+            IReadOnlyList<ResourceProductionEntry> summaryEntries, IReadOnlyList<BuildingProductionEntry> buildingEntries,
+            IReadOnlyDictionary<string, BuildingDiagnosticSample> samplesByBuildingKey, bool perMinute,
+            double operationalToleranceRatio, bool includeDetails)
         {
             double clampedTolerance = Math.Max(0.50d, Math.Min(1.0d, operationalToleranceRatio));
             var results = new List<ResourceDiagnosis>(summaryEntries?.Count ?? 0);
@@ -79,7 +85,8 @@ namespace BalancedContainers
                     summaryByKey,
                     consumersByKey,
                     perMinute,
-                    clampedTolerance);
+                    clampedTolerance,
+                    includeDetails);
 
                 summary.Status = diagnosis.State;
                 results.Add(diagnosis);
@@ -96,13 +103,14 @@ namespace BalancedContainers
             IReadOnlyDictionary<string, ResourceProductionEntry> summaryByKey,
             IReadOnlyDictionary<string, List<BuildingProductionEntry>> consumersByKey,
             bool perMinute,
-            double operationalToleranceRatio)
+            double operationalToleranceRatio,
+            bool includeDetails)
         {
             string unit = perMinute ? "/m" : "/s";
             double cur = summary.CurrentPerSecond;
             double pot = summary.PotentialPerSecond;
-            string curText = ContainerUiTheme.FormatResourceRate(summary.Kind, summary.Id, cur, perMinute) + unit;
-            string potText = ContainerUiTheme.FormatResourceRate(summary.Kind, summary.Id, pot, perMinute) + unit;
+            string curText = includeDetails ? ContainerUiTheme.FormatResourceRate(summary.Kind, summary.Id, cur, perMinute) + unit : string.Empty;
+            string potText = includeDetails ? ContainerUiTheme.FormatResourceRate(summary.Kind, summary.Id, pot, perMinute) + unit : string.Empty;
             string summaryName = summary.DisplayName;
             int pct = pot > 0.0001d ? (int)Math.Round(Math.Min(100d, (cur / pot) * 100d)) : 100;
 
@@ -116,8 +124,8 @@ namespace BalancedContainers
                     "No Producers",
                     pot,
                     cur,
-                    $"Current: {curText}. No active producers in container.",
-                    $"Place a building producing {summaryName} below the bar.");
+                    (includeDetails ? $"Current: {curText}. No active producers in container." : string.Empty),
+                    (includeDetails ? $"Place a building producing {summaryName} below the bar." : string.Empty));
             }
 
             int saturated = 0;
@@ -140,7 +148,7 @@ namespace BalancedContainers
             for (int i = 0; i < producers.Count; i++)
             {
                 var p = producers[i];
-                AddUnique(producerNames, p.BuildingName);
+                if (includeDetails) AddUnique(producerNames, p.BuildingName);
 
                 string bKey = MakeBuildingKey(p.Position, p.BuildingName);
                 if (samplesByBuildingKey == null || !samplesByBuildingKey.TryGetValue(bKey, out var sample) || sample == null)
@@ -206,8 +214,8 @@ namespace BalancedContainers
                     "No Producers",
                     pot,
                     cur,
-                    $"Current: {curText}. No active producers in container.",
-                    $"Place a building producing {summaryName} below the bar.");
+                    (includeDetails ? $"Current: {curText}. No active producers in container." : string.Empty),
+                    (includeDetails ? $"Place a building producing {summaryName} below the bar." : string.Empty));
             }
 
             double consumerPot = 0d;
@@ -217,13 +225,13 @@ namespace BalancedContainers
                 for (int i = 0; i < consumers.Count; i++)
                 {
                     consumerPot += consumers[i].PotentialPerSecond;
-                    AddUnique(consumerNames, consumers[i].BuildingName);
+                    if (includeDetails) AddUnique(consumerNames, consumers[i].BuildingName);
                 }
             }
 
             string consumerSummary = consumerNames.Count > 0 ? string.Join("/", consumerNames) : "consumer";
             string producerSummary = producerNames.Count > 0 ? string.Join("/", producerNames) : "producer";
-            string consumerPotText = ContainerUiTheme.FormatResourceRate(summary.Kind, summary.Id, consumerPot, perMinute) + unit;
+            string consumerPotText = includeDetails ? ContainerUiTheme.FormatResourceRate(summary.Kind, summary.Id, consumerPot, perMinute) + unit : string.Empty;
 
             bool underTolerance = cur < pot * operationalToleranceRatio;
             bool isOversaturated = stalledOver5sCount > 0 && starved == 0;
@@ -249,7 +257,7 @@ namespace BalancedContainers
                         "Gold Cap",
                         pot,
                         cur,
-                        $"Current: {curText}. Capacity: {potText} (Shop full)",
+                        (includeDetails ? $"Current: {curText}. Capacity: {potText} (Shop full)" : string.Empty),
                         "Buy Coffers / Gold Cap upgrades or clear shop sales.");
                 }
 
@@ -263,8 +271,8 @@ namespace BalancedContainers
                         "Open Output",
                         pot,
                         cur,
-                        $"Current: {curText}. Potential: {potText} ({unconnectedOut} output open)",
-                        $"Connect {producerSummary} output pipe to a consumer, collector, or {steadyFix}.");
+                        (includeDetails ? $"Current: {curText}. Potential: {potText} ({unconnectedOut} output open)" : string.Empty),
+                        (includeDetails ? $"Connect {producerSummary} output pipe to a consumer, collector, or {steadyFix}." : string.Empty));
                 }
 
                 if (rejectedOut > 0)
@@ -277,16 +285,16 @@ namespace BalancedContainers
                         "Rejected",
                         pot,
                         cur,
-                        $"Current: {curText}. Capacity: {potText} (Output rejected)",
-                        $"Check downstream input filter for {summaryName}, or {steadyFix}.");
+                        (includeDetails ? $"Current: {curText}. Capacity: {potText} (Output rejected)" : string.Empty),
+                        (includeDetails ? $"Check downstream input filter for {summaryName}, or {steadyFix}." : string.Empty));
                 }
 
                 if (consumerPot > 0.0001d && consumerPot < pot * operationalToleranceRatio)
                 {
                     string actionLead = isOversaturated ? "Over-Saturated" : "Saturated";
                     string hint = isOversaturated
-                        ? $"{steadyFix}, or add {consumerSummary}(s)."
-                        : $"Items still moving cleanly — add {consumerSummary}(s) or a Manifold / Incinerator to burn excess.";
+                        ? (includeDetails ? $"{steadyFix}, or add {consumerSummary}(s)." : string.Empty)
+                        : (includeDetails ? $"Items still moving cleanly — add {consumerSummary}(s) or a Manifold / Incinerator to burn excess." : string.Empty);
                     return MakeDiagnosis(
                         summary,
                         summaryName,
@@ -295,12 +303,12 @@ namespace BalancedContainers
                         actionLead,
                         consumerPot,
                         pot,
-                        $"Producing: {potText}. Used: {consumerPotText}",
+                        (includeDetails ? $"Producing: {potText}. Used: {consumerPotText}" : string.Empty),
                         hint);
                 }
 
                 string idleNote = isOversaturated
-                    ? $"No items moved for {maxIdleOnBlocked:0}s"
+                    ? (includeDetails ? $"No items moved for {maxIdleOnBlocked:0}s" : string.Empty)
                     : "Buffers full, items moving";
                 return MakeDiagnosis(
                     summary,
@@ -310,8 +318,8 @@ namespace BalancedContainers
                     isOversaturated ? "Stalled" : "Buffered",
                     pot,
                     cur,
-                    $"Current: {curText}. Capacity: {potText} ({idleNote})",
-                    $"{steadyFix}, or add downstream consumers/storage.");
+                    (includeDetails ? $"Current: {curText}. Capacity: {potText} ({idleNote})" : string.Empty),
+                    (includeDetails ? $"{steadyFix}, or add downstream consumers/storage." : string.Empty));
             }
 
             bool clearStarved = quotaBlocked > 0
@@ -327,8 +335,8 @@ namespace BalancedContainers
                 if (unconnectedIn > 0)
                 {
                     string headline = pot > 0.0001d
-                        ? $"Need {potText}. Current: {curText} ({unconnectedIn} input open)"
-                        : $"Current: {curText} ({unconnectedIn} input pipe not connected)";
+                        ? (includeDetails ? $"Need {potText}. Current: {curText} ({unconnectedIn} input open)" : string.Empty)
+                        : (includeDetails ? $"Current: {curText} ({unconnectedIn} input pipe not connected)" : string.Empty);
                     return MakeDiagnosis(
                         summary,
                         reagentName,
@@ -338,7 +346,7 @@ namespace BalancedContainers
                         pot,
                         cur,
                         headline,
-                        $"Connect pipe supplying {reagentName} to {producerSummary}.");
+                        (includeDetails ? $"Connect pipe supplying {reagentName} to {producerSummary}." : string.Empty));
                 }
 
                 if (costBlocked > 0)
@@ -351,7 +359,7 @@ namespace BalancedContainers
                         "Low Funds",
                         pot,
                         cur,
-                        $"Need currency cost. Current: {curText}",
+                        (includeDetails ? $"Need currency cost. Current: {curText}" : string.Empty),
                         "Increase Gold / Kingdom currency income to sustain crafting.");
                 }
 
@@ -365,7 +373,7 @@ namespace BalancedContainers
                         "No Quota",
                         pot,
                         cur,
-                        $"Need quota capacity. Current: {curText}",
+                        (includeDetails ? $"Need quota capacity. Current: {curText}" : string.Empty),
                         "Unlock quota expansion upgrades or wait for quota recovery.");
                 }
 
@@ -379,7 +387,7 @@ namespace BalancedContainers
                         "Unconfigured",
                         pot,
                         cur,
-                        $"Need recipe/work. Current: {curText} ({unconfigured} idle)",
+                        (includeDetails ? $"Need recipe/work. Current: {curText} ({unconfigured} idle)" : string.Empty),
                         "Assign a recipe or enable Auto-Craft on those buildings.");
                 }
 
@@ -390,6 +398,7 @@ namespace BalancedContainers
                         consumersByKey,
                         perMinute,
                         unit,
+                        includeDetails,
                         out var gapDiagnosis))
                 {
                     return new ResourceDiagnosis(
@@ -406,8 +415,8 @@ namespace BalancedContainers
                 }
 
                 string starvedHeadline = pot > 0.0001d
-                    ? $"Need {potText}. Current: {curText}"
-                    : $"Current: {curText} (No {reagentName} arriving)";
+                    ? (includeDetails ? $"Need {potText}. Current: {curText}" : string.Empty)
+                    : (includeDetails ? $"Current: {curText} (No {reagentName} arriving)" : string.Empty);
                 return MakeDiagnosis(
                     summary,
                     reagentName,
@@ -417,7 +426,7 @@ namespace BalancedContainers
                     pot,
                     cur,
                     starvedHeadline,
-                    $"Increase upstream {reagentName} supply or check Collector/Distributor pipes.");
+                    (includeDetails ? $"Increase upstream {reagentName} supply or check Collector/Distributor pipes." : string.Empty));
             }
 
             if (underTolerance)
@@ -438,7 +447,7 @@ namespace BalancedContainers
                         string.Empty,
                         pot,
                         cur,
-                        $"Current: {curText}. Target: {potText} ({pct}% — warming up)",
+                        (includeDetails ? $"Current: {curText}. Target: {potText} ({pct}% — warming up)" : string.Empty),
                         string.Empty);
                 }
 
@@ -452,8 +461,8 @@ namespace BalancedContainers
                         "Excess",
                         consumerPot,
                         pot,
-                        $"Producing: {potText}. Used: {consumerPotText}",
-                        $"Use a Manifold / Incinerator on excess for steady production, or add {consumerSummary}(s).");
+                        (includeDetails ? $"Producing: {potText}. Used: {consumerPotText}" : string.Empty),
+                        (includeDetails ? $"Use a Manifold / Incinerator on excess for steady production, or add {consumerSummary}(s)." : string.Empty));
                 }
 
                 return MakeDiagnosis(
@@ -464,7 +473,7 @@ namespace BalancedContainers
                     "Lacking",
                     pot,
                     cur,
-                    $"Need {potText}. Current: {curText}",
+                    (includeDetails ? $"Need {potText}. Current: {curText}" : string.Empty),
                     "Check upstream item supply, buffer levels, and pipe connections.");
             }
 
@@ -476,7 +485,7 @@ namespace BalancedContainers
                 string.Empty,
                 pot,
                 cur,
-                $"Current: {curText}. Target: {potText} ({pct}% — within tolerance)",
+                (includeDetails ? $"Current: {curText}. Target: {potText} ({pct}% — within tolerance)" : string.Empty),
                 string.Empty);
         }
 
@@ -522,6 +531,7 @@ namespace BalancedContainers
             IReadOnlyDictionary<string, List<BuildingProductionEntry>> consumersByKey,
             bool perMinute,
             string unit,
+            bool includeDetails,
             out ResourceDiagnosis gapDiagnosis)
         {
             gapDiagnosis = null;
@@ -535,7 +545,7 @@ namespace BalancedContainers
                 for (int i = 0; i < missingReagentIds.Count; i++)
                 {
                     string key = MakeKey(ContainerTargetKind.Item, missingReagentIds[i]);
-                    if (summaryByKey.TryGetValue(key, out var match) && TryEvalSupplyGap(key, match, consumersByKey, perMinute, unit, out gapDiagnosis))
+                    if (summaryByKey.TryGetValue(key, out var match) && TryEvalSupplyGap(key, match, consumersByKey, perMinute, unit, includeDetails, out gapDiagnosis))
                     {
                         return true;
                     }
@@ -551,7 +561,7 @@ namespace BalancedContainers
                     {
                         var s = kv.Value;
                         if (s != null && string.Equals(s.DisplayName, reagentName, StringComparison.OrdinalIgnoreCase)
-                            && TryEvalSupplyGap(kv.Key, s, consumersByKey, perMinute, unit, out gapDiagnosis))
+                            && TryEvalSupplyGap(kv.Key, s, consumersByKey, perMinute, unit, includeDetails, out gapDiagnosis))
                         {
                             return true;
                         }
@@ -568,6 +578,7 @@ namespace BalancedContainers
             IReadOnlyDictionary<string, List<BuildingProductionEntry>> consumersByKey,
             bool perMinute,
             string unit,
+            bool includeDetails,
             out ResourceDiagnosis gapDiagnosis)
         {
             gapDiagnosis = null;
@@ -587,8 +598,8 @@ namespace BalancedContainers
 
             if (demandPot > s.PotentialPerSecond * 1.05d || s.CurrentPerSecond < demandPot * 0.85d)
             {
-                string supplyStr = ContainerUiTheme.FormatResourceRate(s.Kind, s.Id, s.CurrentPerSecond, perMinute) + unit;
-                string demandStr = ContainerUiTheme.FormatResourceRate(s.Kind, s.Id, demandPot, perMinute) + unit;
+                string supplyStr = includeDetails ? ContainerUiTheme.FormatResourceRate(s.Kind, s.Id, s.CurrentPerSecond, perMinute) + unit : string.Empty;
+                string demandStr = includeDetails ? ContainerUiTheme.FormatResourceRate(s.Kind, s.Id, demandPot, perMinute) + unit : string.Empty;
                 gapDiagnosis = new ResourceDiagnosis(
                     s.Kind,
                     s.Id,
@@ -598,8 +609,8 @@ namespace BalancedContainers
                     "Lacking",
                     demandPot,
                     s.CurrentPerSecond,
-                    $"Need {demandStr}. Current: {supplyStr}",
-                    $"Add more {s.DisplayName} producers, boost speed, or widen input pipes.");
+                    (includeDetails ? $"Need {demandStr}. Current: {supplyStr}" : string.Empty),
+                    (includeDetails ? $"Add more {s.DisplayName} producers, boost speed, or widen input pipes." : string.Empty));
                 return true;
             }
 

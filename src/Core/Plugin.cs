@@ -9,12 +9,12 @@ using UnityEngine;
 namespace BalancedContainers
 {
     [BepInPlugin(ModGuid, ModName, ModVersion)]
-    [BepInDependency("urakka.kingdominc.foundation", "0.14.5")]
+    [BepInDependency("urakka.kingdominc.foundation", "0.14.11")]
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string ModGuid = "urakka.kingdominc.balancedcontainers";
         public const string ModName = "Balanced Containers";
-        public const string ModVersion = "0.1.0";
+        public const string ModVersion = "0.1.2";
 
         readonly List<IDisposable> subscriptions = new List<IDisposable>();
         readonly List<ContainerHeaderOverlay> activeOverlays = new List<ContainerHeaderOverlay>();
@@ -71,6 +71,7 @@ namespace BalancedContainers
 
         void RegisterHooks()
         {
+            Subscribe(FoundationApi.Events.Subscribe<WorkspaceChangedEvent>(ModGuid, _ => MarkAllHeadersDirty()));
             var hooks = FoundationApi.GameHooks;
             if (hooks != null)
             {
@@ -94,9 +95,9 @@ namespace BalancedContainers
             var exec = FoundationApi.ExecutionHooks;
             if (exec != null)
             {
-                var sub = exec.Subscribe(
+                var sub = exec.SubscribeActivity(
                     ModGuid,
-                    GameExecutionPoints.BuildingActivity,
+                    call => rateTracker.IsObservedBuilding(call.Subject as WorkspaceObject),
                     call => rateTracker.BeginBuildingActivity(call.Subject as WorkspaceObject),
                     (call, token) => rateTracker.EndBuildingActivity(call.Subject as WorkspaceObject, token));
                 Subscribe(sub);
@@ -340,6 +341,7 @@ namespace BalancedContainers
 
         void MarkAllHeadersDirty()
         {
+            calculator?.InvalidateMembership();
             for (int i = activeOverlays.Count - 1; i >= 0; i--)
             {
                 var overlay = activeOverlays[i];

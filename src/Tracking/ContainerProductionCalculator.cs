@@ -8,6 +8,21 @@ namespace BalancedContainers
     public sealed class ContainerProductionCalculator
     {
         readonly ProductionRateTracker tracker;
+        readonly ContainerMembershipCache membership = new ContainerMembershipCache();
+        static readonly GameCurrency[] Currencies = (GameCurrency[])Enum.GetValues(typeof(GameCurrency));
+        readonly Dictionary<string, double> itemCurrentTotal = new Dictionary<string, double>(StringComparer.Ordinal);
+        readonly Dictionary<string, double> itemPotentialTotal = new Dictionary<string, double>(StringComparer.Ordinal);
+        readonly Dictionary<GameCurrency, double> currencyCurrentTotal = new Dictionary<GameCurrency, double>();
+        readonly Dictionary<GameCurrency, double> currencyPotentialTotal = new Dictionary<GameCurrency, double>();
+        readonly Dictionary<string, double> bItemCur = new Dictionary<string, double>(StringComparer.Ordinal);
+        readonly Dictionary<string, double> bItemPot = new Dictionary<string, double>(StringComparer.Ordinal);
+        readonly Dictionary<GameCurrency, double> bCurCur = new Dictionary<GameCurrency, double>();
+        readonly Dictionary<GameCurrency, double> bCurPot = new Dictionary<GameCurrency, double>();
+        readonly Dictionary<string, double> bConsumeCur = new Dictionary<string, double>(StringComparer.Ordinal);
+        readonly Dictionary<string, double> bConsumePot = new Dictionary<string, double>(StringComparer.Ordinal);
+        readonly HashSet<string> bItemIds = new HashSet<string>(StringComparer.Ordinal);
+
+        public void InvalidateMembership() => membership.Invalidate();
 
         public ContainerProductionCalculator(ProductionRateTracker tracker)
         {
@@ -28,31 +43,26 @@ namespace BalancedContainers
             double windowSeconds,
             bool perMinute = false,
             double operationalToleranceRatio = 0.95d)
+            => ComputeSnapshot(container, target, windowSeconds, perMinute, operationalToleranceRatio, true);
+
+        internal ContainerProductionSnapshot ComputeSnapshot(
+            WorkspaceObject container, ContainerTarget target, double windowSeconds, bool perMinute,
+            double operationalToleranceRatio, bool includeDetails)
         {
             if (container == null || !container.IsContainer || FoundationApi.WorkspaceAccess == null || !FoundationApi.WorkspaceAccess.IsReady)
             {
                 return ContainerProductionSnapshot.Empty;
             }
 
-            var itemCurrentTotal = new Dictionary<string, double>(StringComparer.Ordinal);
-            var itemPotentialTotal = new Dictionary<string, double>(StringComparer.Ordinal);
-            var currencyCurrentTotal = new Dictionary<GameCurrency, double>();
-            var currencyPotentialTotal = new Dictionary<GameCurrency, double>();
+            itemCurrentTotal.Clear();
+            itemPotentialTotal.Clear();
+            currencyCurrentTotal.Clear();
+            currencyPotentialTotal.Clear();
             var buildingEntries = new List<BuildingProductionEntry>();
             var samplesByBuildingKey = new Dictionary<string, BuildingDiagnosticSample>(StringComparer.Ordinal);
             var activeDiagnosticCurrencies = new HashSet<GameCurrency>();
 
-            var bItemCur = new Dictionary<string, double>(StringComparer.Ordinal);
-            var bItemPot = new Dictionary<string, double>(StringComparer.Ordinal);
-            var bCurCur = new Dictionary<GameCurrency, double>();
-            var bCurPot = new Dictionary<GameCurrency, double>();
-            var bConsumeCur = new Dictionary<string, double>(StringComparer.Ordinal);
-            var bConsumePot = new Dictionary<string, double>(StringComparer.Ordinal);
-            var bItemIds = new HashSet<string>(StringComparer.Ordinal);
-
-            var overlaps = FoundationApi.WorkspaceAccess.Overlap(
-                container.Position,
-                Vector2Int.RoundToInt(container.Size));
+            var overlaps = membership.Read(container);
 
             for (int i = 0; i < overlaps.Count; i++)
             {
@@ -80,7 +90,7 @@ namespace BalancedContainers
                 bool dynamicCurrencyBuilding = obj.Production != null && !obj.Production.IsRecipe;
                 bool goldCapped = IsShopGoldCapped(obj.Production);
 
-                foreach (GameCurrency currency in Enum.GetValues(typeof(GameCurrency)))
+                foreach (GameCurrency currency in Currencies)
                 {
                     bCurCur.TryGetValue(currency, out double cur);
                     bCurPot.TryGetValue(currency, out double pot);
@@ -208,7 +218,7 @@ namespace BalancedContainers
                 resourceOrder[MakeResourceKey(summaryEntries[i].Kind, summaryEntries[i].Id)] = i;
             }
 
-            buildingEntries.Sort((a, b) =>
+            if (includeDetails) buildingEntries.Sort((a, b) =>
             {
                 int aOrd = resourceOrder.TryGetValue(MakeResourceKey(a.ResourceKind, a.ResourceId), out int av) ? av : int.MaxValue;
                 int bOrd = resourceOrder.TryGetValue(MakeResourceKey(b.ResourceKind, b.ResourceId), out int bv) ? bv : int.MaxValue;
@@ -243,7 +253,8 @@ namespace BalancedContainers
                 buildingEntries,
                 samplesByBuildingKey,
                 perMinute,
-                operationalToleranceRatio);
+                operationalToleranceRatio,
+                includeDetails);
 
             return new ContainerProductionSnapshot(summaryEntries, buildingEntries, diagnoses);
         }
@@ -496,7 +507,7 @@ namespace BalancedContainers
                 }
             }
 
-            foreach (GameCurrency currency in Enum.GetValues(typeof(GameCurrency)))
+            foreach (GameCurrency currency in Currencies)
             {
                 if (usedCurrencies.Contains(currency))
                 {

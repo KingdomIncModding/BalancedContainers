@@ -5,6 +5,7 @@
     <RootNamespace>BalancedContainers</RootNamespace>
     <LangVersion>latest</LangVersion>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultNoneItems>false</EnableDefaultNoneItems>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <Optimize>true</Optimize>
@@ -14,7 +15,8 @@
     <GameRoot>$(MSBuildProjectDirectory)\..\..</GameRoot>
     <ManagedDir>$(GameRoot)\KingdomInc_Data\Managed</ManagedDir>
     <BepInExDir>$(GameRoot)\BepInEx\core</BepInExDir>
-    <FoundationDll>$(GameRoot)\BepInEx\plugins\Foundation\Foundation.dll</FoundationDll>
+    <FoundationDll Condition="'$(FoundationDll)' == '' And Exists('$(MSBuildProjectDirectory)\..\Foundation\Release\Foundation.dll')">$(MSBuildProjectDirectory)\..\Foundation\Release\Foundation.dll</FoundationDll>
+    <FoundationDll Condition="'$(FoundationDll)' == ''">$(GameRoot)\BepInEx\plugins\Foundation\Foundation.dll</FoundationDll>
   </PropertyGroup>
 
   <ItemGroup>
